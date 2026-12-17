@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Seaside Café — Spot the Difference</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: linear-gradient(160deg, #0f2a43 0%, #17456b 55%, #1d6a8a 100%);
+    min-height: 100vh; color: #fff; padding: 18px 14px 26px;
+  }
+  header { text-align: center; margin-bottom: 12px; }
+  h1 { font-size: 34px; letter-spacing: .5px; text-shadow: 0 2px 10px rgba(0,0,0,.35); }
+  h1 .accent { color: #ffd166; }
+  .sub { opacity: .85; font-size: 15px; margin-top: 2px; }
+  .hud {
+    display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 14px;
+  }
+  .pill {
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.35);
+    border-radius: 999px; padding: 7px 18px; font-size: 16px; font-weight: 600;
+    backdrop-filter: blur(4px);
+  }
+  .pill b { color: #ffd166; }
+  button {
+    font: inherit; font-weight: 700; cursor: pointer; border: none; border-radius: 999px;
+    padding: 8px 20px; background: #ffd166; color: #5b3a00; box-shadow: 0 3px 0 #c99a2e;
+    transition: transform .08s;
+  }
+  button:hover { transform: translateY(-1px); }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #c99a2e; }
+  .boards { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+  .board {
+    background: #fff; border-radius: 16px; padding: 10px;
+    box-shadow: 0 14px 34px rgba(0,0,0,.4); width: min(640px, 96vw);
+  }
+  .board .tag {
+    color: #17456b; font-weight: 800; text-align: center; font-size: 14px;
+    letter-spacing: 2px; padding: 2px 0 8px;
+  }
+  .scene { position: relative; border-radius: 10px; overflow: hidden; cursor: crosshair; }
+  .scene svg { display: block; width: 100%; height: auto; }
+  .ring {
+    position: absolute; border: 4px solid #ff4757; border-radius: 50%;
+    transform: translate(-50%, -50%); pointer-events: none;
+    box-shadow: 0 0 0 3px rgba(255,255,255,.85), 0 0 18px rgba(255,71,87,.8);
+    animation: pop .35s ease-out;
+  }
+  @keyframes pop { from { scale: .3; opacity: 0; } to { scale: 1; opacity: 1; } }
+  .miss {
+    position: absolute; color: #ff4757; font-weight: 900; font-size: 30px;
+    transform: translate(-50%, -50%); pointer-events: none; text-shadow: 0 0 6px #fff;
+    animation: fade .7s forwards;
+  }
+  @keyframes fade { to { opacity: 0; transform: translate(-50%, -90%); } }
+  .shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+  #win {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(10, 30, 50, .55); z-index: 10;
+  }
+  #win .card {
+    background: #fff; color: #17456b; border-radius: 22px; padding: 34px 44px;
+    text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,.5); animation: pop .4s ease-out;
+  }
+  #win h2 { font-size: 34px; margin-bottom: 8px; }
+  #win p { font-size: 17px; margin-bottom: 18px; }
+  footer { text-align: center; opacity: .75; font-size: 13px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>☕ Seaside Café <span class="accent">Spot the Difference</span></h1>
+  <div class="sub">Two sunny café scenes — but they are not quite the same. Click every difference you find!</div>
+</header>
+
+<div class="hud">
+  <span class="pill">🔍 Found <b id="found">0</b> / <b id="total">7</b></span>
+  <span class="pill">⏱️ Time <b id="clock">0:00</b></span>
+  <span class="pill">❌ Mistakes <b id="mistakes">0</b></span>
+  <button id="hintBtn">💡 Hint</button>
+  <button id="resetBtn">↺ New game</button>
+</div>
+
+<div class="boards">
+  <div class="board"><div class="tag">ORIGINAL</div><div class="scene" id="sceneA"></div></div>
+  <div class="board"><div class="tag">CHANGED</div><div class="scene" id="sceneB"></div></div>
+</div>
+
+<footer>Tip: differences can hide in colors, missing objects, or little details. A wrong click costs a mistake!</footer>
+
+<div id="win"><div class="card">
+  <h2>🎉 You found them all!</h2>
+  <p id="winText"></p>
+  <button onclick="resetGame()">Play again</button>
+</div></div>
+
+<script>
+// Scene is drawn in a 640x480 viewBox. `v` = variant flags for the 7 differences.
+const DIFFS = [
+  { id: 'sun',     x: 556, y: 66,  r: 44, label: 'the sun' },
+  { id: 'sail',    x: 118, y: 196, r: 40, label: 'the sailboat sail' },
+  { id: 'flag',    x: 322, y: 96,  r: 34, label: 'the café flag' },
+  { id: 'cat',     x: 196, y: 392, r: 40, label: 'the cat' },
+  { id: 'cup',     x: 430, y: 356, r: 34, label: 'the coffee cup' },
+  { id: 'flowers', x: 520, y: 404, r: 40, label: 'the flower pot' },
+  { id: 'gull',    x: 252, y: 84,  r: 38, label: 'the seagull' },
+];
+
+function sceneSVG(changed) {
+  const sunColor   = changed ? '#ff8c42' : '#ffd166';
+  const sailColor  = changed ? '#ef476f' : '#ffffff';
+  const flagColor  = changed ? '#06d6a0' : '#ef476f';
+  const cat        = changed ? '' : `
+    <g><ellipse cx="196" cy="402" rx="30" ry="16" fill="#f4a259"/>
+    <circle cx="222" cy="388" r="14" fill="#f4a259"/>
+    <path d="M212 378 l4 -12 l7 9 M226 376 l8 -10 l4 12" fill="#f4a259"/>
+    <path d="M168 398 q-20 -6 -16 -26" stroke="#f4a259" stroke-width="8" fill="none" stroke-linecap="round"/>
+    <circle cx="227" cy="386" r="2.4" fill="#333"/><path d="M232 392 q4 3 8 0" stroke="#333" stroke-width="2" fill="none"/></g>`;
+  const cup        = changed ? '' : `
+    <g><rect x="416" y="344" width="28" height="20" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+    <path d="M444 348 q14 4 0 14" stroke="#ffffff" stroke-width="5" fill="none"/>
+    <ellipse cx="430" cy="345" rx="14" ry="3.5" fill="#6f4e37"/>
+    <path d="M424 336 q3 -6 0 -11 M434 336 q3 -6 0 -11" stroke="#cbd5e1" stroke-width="2.5" fill="none" stroke-linecap="round"/></g>`;
+  const flowers    = changed
+    ? `<g><circle cx="500" cy="386" r="11" fill="#ffd166"/><circle cx="522" cy="378" r="12" fill="#ffd166"/><circle cx="542" cy="388" r="11" fill="#ffd166"/><circle cx="521" cy="392" r="10" fill="#ffb703"/></g>`
+    : `<g><circle cx="500" cy="386" r="11" fill="#ef476f"/><circle cx="522" cy="378" r="12" fill="#ff8fab"/><circle cx="542" cy="388" r="11" fill="#ef476f"/><circle cx="521" cy="392" r="10" fill="#c9184a"/></g>`;
+  const gull       = changed ? '' : `
+    <g stroke="#ffffff" stroke-width="5" fill="none" stroke-linecap="round">
+    <path d="M228 88 q12 -14 24 -2 q12 -12 24 2"/></g>`;
+
+  return `<svg viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ecae6"/><stop offset="1" stop-color="#e0f4ff"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#219ebc"/><stop offset="1" stop-color="#126782"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="300" fill="url(#sky)"/>
+  <circle cx="556" cy="66" r="34" fill="${sunColor}"/>
+  <circle cx="556" cy="66" r="46" fill="${sunColor}" opacity=".25"/>
+  <g fill="#ffffff" opacity=".95">
+    <ellipse cx="120" cy="64" rx="52" ry="20"/><ellipse cx="158" cy="52" rx="38" ry="18"/>
+    <ellipse cx="420" cy="46" rx="44" ry="16"/><ellipse cx="450" cy="36" rx="30" ry="14"/>
+  </g>
+  ${gull}
+  <g stroke="#ffffff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".8">
+    <path d="M60 120 q10 -11 20 -2 q10 -9 20 2"/><path d="M470 130 q9 -10 18 -2 q9 -8 18 2"/>
+  </g>
+  <rect y="252" width="640" height="86" fill="url(#sea)"/>
+  <g stroke="#caf0f8" stroke-width="3" fill="none" stroke-linecap="round" opacity=".8">
+    <path d="M20 282 q14 -8 28 0 q14 8 28 0"/><path d="M210 300 q14 -8 28 0 q14 8 28 0"/>
+    <path d="M470 286 q14 -8 28 0 q14 8 28 0"/><path d="M90 318 q14 -8 28 0 q14 8 28 0"/>
+    <path d="M540 316 q14 -8 28 0 q14 8 28 0"/>
+  </g>
+  <g>
+    <path d="M118 158 L118 226 L162 226 Z" fill="${sailColor}" stroke="#94a3b8" stroke-width="2"/>
+    <path d="M110 172 L110 226 L78 226 Z" fill="#ffd166" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="115" y="150" width="5" height="80" fill="#7f5539"/>
+    <path d="M66 230 L176 230 L158 252 L84 252 Z" fill="#9c6644"/>
+    <rect x="66" y="230" width="110" height="7" fill="#7f5539"/>
+  </g>
+  <rect y="338" width="640" height="142" fill="#f6e3c5"/>
+  <rect y="338" width="640" height="10" fill="#e8cf9f"/>
+  <g>
+    <rect x="286" y="196" width="196" height="146" fill="#fff7ea"/>
+    <path d="M272 200 L384 138 L496 200 Z" fill="#c75146"/>
+    <rect x="318" y="84" width="6" height="62" fill="#7f5539"/>
+    <path d="M324 86 L366 97 L324 110 Z" fill="${flagColor}"/>
+    <rect x="306" y="224" width="58" height="58" rx="6" fill="#a8dadc" stroke="#7f5539" stroke-width="5"/>
+    <path d="M306 253 h58 M335 224 v58" stroke="#7f5539" stroke-width="4"/>
+    <rect x="404" y="224" width="58" height="58" rx="6" fill="#a8dadc" stroke="#7f5539" stroke-width="5"/>
+    <path d="M404 253 h58 M433 224 v58" stroke="#7f5539" stroke-width="4"/>
+    <rect x="368" y="272" width="34" height="70" rx="4" fill="#7f5539"/>
+    <circle cx="394" cy="308" r="4" fill="#ffd166"/>
+    <path d="M296 214 h176 l-12 22 h-152 Z" fill="#ef476f"/>
+    <path d="M296 214 h29 l-4 22 h-13 Z M354 214 h29 l-2 22 h-25 Z M412 214 h29 l0 22 h-27 Z" fill="#ffffff"/>
+    <rect x="330" y="160" width="108" height="30" rx="8" fill="#17456b"/>
+    <text x="384" y="181" text-anchor="middle" font-size="19" font-weight="bold" fill="#ffd166" font-family="Georgia, serif">CAFÉ MER</text>
+  </g>
+  <g>
+    <path d="M84 338 q6 -74 44 -96 q-4 40 14 58 q16 -34 40 -44 q-16 44 -2 82 Z" fill="#2a9d8f"/>
+    <rect x="122" y="300" width="14" height="44" rx="6" fill="#7f5539"/>
+    <circle cx="112" cy="292" r="9" fill="#e76f51"/><circle cx="146" cy="278" r="9" fill="#e76f51"/><circle cx="164" cy="306" r="9" fill="#e76f51"/>
+  </g>
+  <g>
+    <ellipse cx="430" cy="368" rx="52" ry="10" fill="#000" opacity=".12"/>
+    <rect x="382" y="362" width="96" height="9" rx="4" fill="#7f5539"/>
+    <rect x="424" y="371" width="10" height="42" fill="#7f5539"/>
+    <path d="M382 362 L430 292 L478 362 Z" fill="#ffd166" opacity=".0"/>
+    <path d="M366 306 a64 64 0 0 1 128 0 Z" fill="#ef476f"/>
+    <path d="M398 306 a64 64 0 0 1 30 -58 a64 64 0 0 1 2 58 Z" fill="#ffffff"/>
+    <path d="M430 306 a64 64 0 0 1 32 -58 a64 64 0 0 0 -32 58 Z" fill="#ffffff" opacity=".0"/>
+    <rect x="427" y="300" width="6" height="64" fill="#7f5539"/>
+    <circle cx="430" cy="240" r="7" fill="#c75146"/>
+  </g>
+  ${cup}
+  <g>
+    <path d="M492 408 h58 l-8 40 h-42 Z" fill="#c75146"/>
+    <rect x="488" y="400" width="66" height="12" rx="4" fill="#a63d33"/>
+    <path d="M521 400 q-4 -18 -16 -24 M521 400 q2 -20 12 -28 M521 400 q-14 -12 -26 -12 M521 400 q16 -10 28 -8" stroke="#2a9d8f" stroke-width="5" fill="none" stroke-linecap="round"/>
+    ${flowers}
+  </g>
+  ${cat}
+  <g>
+    <circle cx="262" cy="430" r="17" fill="#ffffff" stroke="#e2e8f0"/>
+    <path d="M248 420 a17 17 0 0 1 28 0 M246 434 a17 17 0 0 0 32 0" stroke="#ef476f" stroke-width="5" fill="none"/>
+    <rect x="52" y="404" width="64" height="40" rx="8" fill="#219ebc"/>
+    <path d="M52 416 h64 M52 430 h64" stroke="#ffffff" stroke-width="5"/>
+  </g>
+</svg>`;
+}
+
+const found = new Set();
+let mistakes = 0, seconds = 0, timer = null, started = false;
+
+function render() {
+  document.getElementById('sceneA').innerHTML = sceneSVG(false);
+  document.getElementById('sceneB').innerHTML = sceneSVG(true);
+  document.getElementById('total').textContent = DIFFS.length;
+}
+function fmt(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function startTimer() {
+  if (started) return; started = true;
+  timer = setInterval(() => { seconds++; document.getElementById('clock').textContent = fmt(seconds); }, 1000);
+}
+function ring(sceneEl, d) {
+  const r = document.createElement('div');
+  r.className = 'ring';
+  const w = sceneEl.clientWidth;
+  const size = d.r * 2 * (w / 640);
+  r.style.width = r.style.height = size + 'px';
+  r.style.left = (d.x / 640 * 100) + '%';
+  r.style.top = (d.y / 480 * 100) + '%';
+  sceneEl.appendChild(r);
+}
+function onClick(e) {
+  startTimer();
+  const sceneEl = e.currentTarget;
+  const rect = sceneEl.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / rect.width * 640;
+  const y = (e.clientY - rect.top) / rect.height * 480;
+  const hit = DIFFS.find(d => !found.has(d.id) && Math.hypot(x - d.x, y - d.y) <= d.r);
+  if (hit) {
+    found.add(hit.id);
+    ring(document.getElementById('sceneA'), hit);
+    ring(document.getElementById('sceneB'), hit);
+    document.getElementById('found').textContent = found.size;
+    if (found.size === DIFFS.length) {
+      clearInterval(timer);
+      document.getElementById('winText').textContent =
+        `All ${DIFFS.length} differences found in ${fmt(seconds)} with ${mistakes} mistake${mistakes === 1 ? '' : 's'}. Sharp eyes!`;
+      document.getElementById('win').style.display = 'flex';
+    }
+  } else {
+    mistakes++;
+    document.getElementById('mistakes').textContent = mistakes;
+    const m = document.createElement('div');
+    m.className = 'miss'; m.textContent = '✕';
+    m.style.left = (x / 640 * 100) + '%'; m.style.top = (y / 480 * 100) + '%';
+    sceneEl.appendChild(m);
+    setTimeout(() => m.remove(), 720);
+    sceneEl.classList.remove('shake'); void sceneEl.offsetWidth; sceneEl.classList.add('shake');
+  }
+}
+function resetGame() {
+  found.clear(); mistakes = 0; seconds = 0; started = false;
+  clearInterval(timer);
+  document.getElementById('found').textContent = '0';
+  document.getElementById('mistakes').textContent = '0';
+  document.getElementById('clock').textContent = '0:00';
+  document.getElementById('win').style.display = 'none';
+  render();
+}
+document.getElementById('sceneA').addEventListener('click', onClick);
+document.getElementById('sceneB').addEventListener('click', onClick);
+document.getElementById('resetBtn').addEventListener('click', resetGame);
+document.getElementById('hintBtn').addEventListener('click', () => {
+  const left = DIFFS.filter(d => !found.has(d.id));
+  if (!left.length) return;
+  const d = left[Math.floor(Math.random() * left.length)];
+  ring(document.getElementById('sceneB'), d);
+  setTimeout(() => document.querySelectorAll('#sceneB .ring').forEach((el, i, all) => {
+    if (i === all.length - 1 && !found.has(d.id)) el.remove();
+  }), 900);
+});
+render();
+</script>
+</body>
+</html>
